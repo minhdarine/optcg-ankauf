@@ -2,7 +2,7 @@
 // - App-Dateien: beim Installieren speichern
 // - data/cards.json: erst Netz, sonst gespeicherte Version
 // - Kartenbilder: einmal geladen, dann aus dem Speicher
-const APP = 'app-v1';
+const APP = 'app-v2';
 const DATA = 'data';
 const IMG = 'img';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
@@ -47,9 +47,10 @@ self.addEventListener('fetch', (e) => {
   }
 
   if (url.origin === location.origin) {
-    // App-Dateien: Netz zuerst (damit Updates ankommen), offline aus dem Speicher
+    // App-Dateien: Netz zuerst, am Browser-Zwischenspeicher vorbei (damit Updates sofort ankommen),
+    // offline aus dem Speicher
     e.respondWith(
-      fetch(e.request).then((res) => {
+      fetch(e.request, { cache: 'no-cache' }).then((res) => {
         const copy = res.clone();
         caches.open(APP).then((c) => c.put(e.request, copy));
         return res;
