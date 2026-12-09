@@ -28,7 +28,7 @@ const imgsOk = await page.$$eval('.tile img', (is) => is.filter((i) => i.complet
 console.log('Bilder geladen:', imgsOk);
 
 // 3 Karten in den Warenkorb: Normal, Alt Art, Manga
-const tap = (i) => page.locator('.tile').nth(i).click();
+const tap = (i) => page.locator('.tile .add').nth(i).click();
 await tap(0); await tap(1); await tap(1); await tap(2);
 console.log('Leiste:', (await page.textContent('#cartBar')).replace(/\s+/g, ' ').trim());
 await page.click('#cartBar');

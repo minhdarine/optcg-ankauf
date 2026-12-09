@@ -115,12 +115,16 @@ function renderResults() {
     const n = qtyInCart(c.id);
     const badges = isTalk(c) ? '<span class="badge talk">absprechen</span>' : '';
     const sp = shownPrice(c);
-    return `<button class="tile" data-id="${c.id}">
-      <div class="img"><img loading="lazy" src="${imgUrl(c)}" alt="${c.name}" onerror="this.replaceWith(document.createTextNode('${c.n} ${c.name.replace(/'/g, '')}'))"></div>
-      ${badges.trim() ? `<div class="badges">${badges}</div>` : ''}
-      ${n ? `<div class="incart"><span class="minus" data-minus="${c.id}" aria-label="Eins entfernen">−</span><span>${n}</span></div>` : ''}
-      <div class="meta"><span class="num">${c.n} · ${kindLabel(c)} · ${c.set}</span><br>${sp != null ? `<span class="p">${eur(sp)}</span> <span class="num">Trend</span>` : '<span class="p unsure">Preis prüfen</span>'}</div>
-    </button>`;
+    // Karte = Knopf zum Hinzufügen; das "−" ist ein eigener Knopf daneben (nicht darin),
+    // weil Safari Tipps auf Elemente innerhalb eines Knopfs dem äußeren Knopf zuschreibt.
+    return `<div class="tile">
+      <button class="add" data-id="${c.id}">
+        <div class="img"><img loading="lazy" src="${imgUrl(c)}" alt="${c.name}" onerror="this.replaceWith(document.createTextNode('${c.n} ${c.name.replace(/'/g, '')}'))"></div>
+        ${badges.trim() ? `<div class="badges">${badges}</div>` : ''}
+        <div class="meta"><span class="num">${c.n} · ${kindLabel(c)} · ${c.set}</span><br>${sp != null ? `<span class="p">${eur(sp)}</span> <span class="num">Trend</span>` : '<span class="p unsure">Preis prüfen</span>'}</div>
+      </button>
+      ${n ? `<div class="incart"><button class="minus" data-minus="${c.id}" aria-label="Eins entfernen">−</button><span>${n}</span></div>` : ''}
+    </div>`;
   }).join('');
 }
 
@@ -247,7 +251,7 @@ $('#chips').addEventListener('click', (e) => {
 $('#results').addEventListener('click', (e) => {
   const m = e.target.closest('[data-minus]');
   if (m) { removeOne(m.dataset.minus); return; }
-  const t = e.target.closest('.tile'); if (t) addToCart(t.dataset.id);
+  const t = e.target.closest('.add'); if (t) addToCart(t.dataset.id);
 });
 $('#cartBar').onclick = () => { renderCart(); $('#cart').hidden = false; };
 $('#cartClose').onclick = () => ($('#cart').hidden = true);
