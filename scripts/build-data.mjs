@@ -91,9 +91,9 @@ for (const [num, variants] of byNum) {
     if (best && bestScore >= 0.6) {
       const sorted = [...vs].sort((a, b) => variantRank(a.id) - variantRank(b.id));
       let free = best.filter((p) => !used.has(p.idProduct));
-      // Mehr Cardmarket-Versionen als Bandai-Versionen (z. B. Pre-Release-Stempel):
-      // die normale Karte bekommt die günstigste Version, der Rest in Reihenfolge.
-      if (free.length > sorted.length && variantRank(sorted[0].id) === 0) free = cheapestFirst(free);
+      // Die normale Karte bekommt immer die günstigste Version des Sets, der Rest in Reihenfolge.
+      // (Cardmarket legt die Alt Art manchmal vor der normalen Karte an, z. B. OP03-099.)
+      if (free.length > 1 && variantRank(sorted[0].id) === 0) free = cheapestFirst(free);
       sorted.forEach((v, i) => {
         if (!free[i]) return;
         used.add(free[i].idProduct);
@@ -104,7 +104,7 @@ for (const [num, variants] of byNum) {
   // 2) Rest (v. a. Promos) in Reihenfolge auffüllen
   const restV = variants.filter((v) => !match.has(v.id)).sort((a, b) => variantRank(a.id) - variantRank(b.id));
   let restP = cmList.filter((p) => !used.has(p.idProduct));
-  if (restV[0] && variantRank(restV[0].id) === 0 && restP.length > restV.length) restP = cheapestFirst(restP);
+  if (restV[0] && variantRank(restV[0].id) === 0 && restP.length > 1) restP = cheapestFirst(restP);
   restV.forEach((v, i) => { if (restP[i]) match.set(v.id, { p: restP[i], sicher: false }); });
 
   for (const v of variants) {
