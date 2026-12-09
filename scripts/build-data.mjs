@@ -49,6 +49,7 @@ const cleanSet = (s) => s.replace(/^Information Obtained\s*/, '').replace(/\s*CA
 const setCode = (s) => (s.match(/\[([A-Z]+-?\d+(?:-EB\d+)?)\]/)?.[1] || '').replace(/^([A-Z]+)-(\d)/, '$1$2');
 const setTitle = (s) => (s.match(/-([^\[]+?)-\s*\[/)?.[1] || s.replace(/\[.*$/, '')).trim();
 const variantRank = (id) => {
+  if (/_cm\d+$/.test(id)) return 900; // nur bei Cardmarket gelistet: hinter die Bandai-Versionen
   const m = id.match(/_([a-z])(\d+)$/);
   if (!m) return 0;
   return (m[1] === 'p' ? 100 : 200) + Number(m[2]);
@@ -77,6 +78,13 @@ const trendVal = (p) => { const g = price.get(p.idProduct); return g ? (g.trend 
 // ---------- Zuordnen
 const stats = { bild: 0, limitless: 0, sicher: 0, reihenfolge: 0, ohne: 0 };
 const out = [];
+const pidRow = new Map(); // Cardmarket-Produkt -> Limitless-Zeile (über den Preis gefunden)
+// Preis schwankt: ab 10 € liegen Trend, 7- und 30-Tage-Schnitt mehr als 50 % auseinander
+// (z. B. einzelne PSA-Verkäufe oder echter Preissprung) -> in der App "absprechen"
+const swOf = (trend, g) => {
+  const vals = [trend, g?.avg7, g?.avg30].filter((x) => x > 0);
+  return trend >= 10 && vals.length > 1 && Math.max(...vals) > 1.5 * Math.min(...vals) ? 1 : 0;
+};
 for (const [num, variants] of byNum) {
   const cmList = [...(cmByNum.get(num) || [])];
   const used = new Set();
@@ -101,7 +109,7 @@ for (const [num, variants] of byNum) {
       const diff = Math.abs(t - r.eur);
       if (diff < bestDiff) { bestDiff = diff; best = p; }
     }
-    if (best && bestDiff <= Math.max(0.011, r.eur * 0.01)) { r.p = best; used.add(best.idProduct); }
+    if (best && bestDiff <= Math.max(0.011, r.eur * 0.01)) { r.p = best; used.add(best.idProduct); pidRow.set(best.idProduct, r); }
   }
   // 0a) Bildabgleich (scripts/match-images.mjs): Bandai-Bild == Limitless-Bild -> genau diese Version.
   //     Das ist die sicherste Zuordnung: Bild und Preis stammen dann aus derselben Limitless-Zeile.
@@ -200,15 +208,59 @@ for (const [num, variants] of byNum) {
       t: trend != null ? Math.round(trend * 100) / 100 : null,
       lo: g?.low ?? null,
       a30: g?.avg30 ?? null,
-      // Preis schwankt: ab 10 € liegen Trend, 7- und 30-Tage-Schnitt mehr als 50 % auseinander
-      // (z. B. einzelne PSA-Verkäufe oder echter Preissprung) -> in der App "absprechen"
-      sw: (() => {
-        const vals = [trend, g?.avg7, g?.avg30].filter((x) => x > 0);
-        return trend >= 10 && vals.length > 1 && Math.max(...vals) > 1.5 * Math.min(...vals) ? 1 : 0;
-      })(),
+      sw: swOf(trend, g),
     });
   }
 }
+
+// ---------- Cardmarket-Versionen, die Bandai nicht listet (Stempel-Promos, Judge-/Dash-Packs,
+// Turnier- und Treasure-Cup-Preise): als eigene Einträge. Preis ist sicher (genau dieses Produkt),
+// Bild nur von Limitless, wenn dort dieselbe Version steht – sonst Platzhalter, nie ein fremdes Motiv.
+const usedPid = new Set(out.map((c) => c.pid).filter(Boolean));
+const baseOf = new Map();
+for (const c of out) if (!baseOf.has(c.n) || variantRank(c.id) === 0) baseOf.set(c.n, c);
+let extra = 0, extraImg = 0;
+for (const [num, list] of cmByNum) {
+  const llFree = (limitless[num] || []).map((r) => ({ ...r, ...splitLabel(r.label) }));
+  for (const p of list) {
+    if (usedPid.has(p.idProduct)) continue;
+    const g = price.get(p.idProduct);
+    if (!g) continue;
+    const trend = g.trend || g.avg30 || g.avg7 || g.low || null;
+    // Limitless-Zeile: schon über den Preis zugeordnet, oder (bei Nummern ohne Bandai-Eintrag) jetzt suchen
+    let r = pidRow.get(p.idProduct);
+    if (!r && !byNum.has(num) && trend) {
+      r = llFree.find((x) => x.eur != null && !x.taken && Math.abs(x.eur - trend) <= Math.max(0.011, x.eur * 0.01));
+      if (r) r.taken = true;
+    }
+    const base = baseOf.get(num);
+    const tag = r?.tag ? TAGS[r.tag] : null;
+    out.push({
+      id: `${num}_cm${p.idProduct}`,
+      n: num,
+      name: base?.name || p.name.replace(/\s*\([A-Z0-9]+-\d{3}\)\s*/, '').trim(),
+      r: base?.r || 'P',
+      k: tag && tag !== 'Alt Art' ? tag : 'Promo',
+      // Set-Name nur von Limitless: Cardmarket sammelt viele Promos in Sets mit unpassendem Namen
+      // (z. B. 7.500-€-Bonney unter "Dash Pack"), das wäre irreführend
+      set: r?.setLabel || 'Promo (nur Cardmarket)',
+      img: null,
+      limg: r ? `${num.split('-')[0]}/${num}${r.v ? `_p${r.v}` : ''}` : undefined, // Limitless-Bild (ohne _EN/_JP)
+      pid: p.idProduct,
+      cm: r?.slug || undefined,
+      u: 0,
+      t: trend != null ? Math.round(trend * 100) / 100 : null,
+      lo: g.low ?? null,
+      a30: g.avg30 ?? null,
+      sw: swOf(trend, g),
+      x: 1, // nur bei Cardmarket gelistet
+    });
+    usedPid.add(p.idProduct);
+    extra++;
+    if (r) extraImg++;
+  }
+}
+console.log(`Zusätzlich von Cardmarket: ${extra} Versionen (${extraImg} mit Limitless-Bild)`);
 
 out.sort((a, b) => a.n.localeCompare(b.n) || variantRank(a.id) - variantRank(b.id));
 const meta = { prices: guide.createdAt, catalog: singles.createdAt, built: new Date().toISOString(), count: out.length };

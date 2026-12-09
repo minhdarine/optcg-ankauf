@@ -53,7 +53,9 @@ const isTalk = (c) => TALK_KINDS.has(c.k) || !!c.sw;
 const talkLabel = (c) => (c.sw && !TALK_KINDS.has(c.k) ? 'absprechen – Preis schwankt' : c.sw ? 'absprechen · schwankt' : 'absprechen');
 // Preis nur anzeigen, wenn die Version sicher zugeordnet ist; sonst "Preis prüfen"
 const shownPrice = (c) => (c.u ? null : c.t);
+const hasImg = (c) => !!(c.img || c.limg); // ohne Bild (nur bei Cardmarket gelistet): Platzhalter
 const imgUrl = (c) => `img/${c.id}.webp`;
+const noImg = (c) => `<div>${c.n}<br>${c.name}<br><small>kein Bild</small></div>`;
 // Mit bekannter Version: direkt deren Angebotsliste (Englisch, ab Near Mint, ggf. nur DE),
 // Cardmarket sortiert nach Preis -> das oberste Angebot ist der 1. Wert. Sonst Suche nach Nummer.
 const cmUrl = (c) => {
@@ -131,7 +133,7 @@ function renderResults() {
     // weil Safari Tipps auf Elemente innerhalb eines Knopfs dem äußeren Knopf zuschreibt.
     return `<div class="tile">
       <button class="add" data-id="${c.id}">
-        <div class="img"><img loading="lazy" src="${imgUrl(c)}" alt="${c.name}" onerror="this.replaceWith(document.createTextNode('${c.n} ${c.name.replace(/'/g, '')}'))"></div>
+        <div class="img">${hasImg(c) ? `<img loading="lazy" src="${imgUrl(c)}" alt="${c.name}" onerror="this.replaceWith(document.createTextNode('${c.n} ${c.name.replace(/'/g, '')}'))">` : noImg(c)}</div>
         ${badges.trim() ? `<div class="badges">${badges}</div>` : ''}
         <div class="meta"><span class="num">${c.n} · ${kindLabel(c)} · ${c.set}</span><br>${sp != null ? `<span class="p">${eur(sp)}</span> <span class="num">Trend</span>` : '<span class="p unsure">Preis prüfen</span>'}</div>
       </button>
@@ -198,7 +200,7 @@ function renderCart() {
     const p = priceOf(it, c), b = buyOf(it, c);
     const edited = it.ov != null ? 'edited' : '';
     return `<div class="crow" data-idx="${idx}">
-      <div class="thumb"><img src="${imgUrl(c)}" alt="" onerror="this.remove()"></div>
+      <div class="thumb">${hasImg(c) ? `<img src="${imgUrl(c)}" alt="" onerror="this.remove()">` : ''}</div>
       <div>
         <div class="name">${c.name} ${isTalk(c) ? `<span class="badge talk">${talkLabel(c)}</span>` : ''}</div>
         <div class="sub">${c.n} · ${kindLabel(c)} · ${c.set}${c.u ? ' · <b>Version prüfen</b>' : ''}</div>

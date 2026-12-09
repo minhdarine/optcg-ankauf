@@ -6,13 +6,15 @@ import { existsSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 const BASE = 'https://en.onepiece-cardgame.com/images/cardlist/card/';
+// Versionen, die nur Cardmarket listet: Bild von Limitless (gleiche Version), sonst keins
+const LL = 'https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/one-piece/';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const WIDTH = 240;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const { cards } = JSON.parse(await fs.readFile('app/data/cards.json', 'utf8'));
 await fs.mkdir('app/img', { recursive: true });
-const todo = cards.filter((c) => c.img && !existsSync(`app/img/${c.id}.webp`));
+const todo = cards.filter((c) => (c.img || c.limg) && !existsSync(`app/img/${c.id}.webp`));
 console.log(`${cards.length} Karten, ${todo.length} Bilder fehlen`);
 if (!todo.length) process.exit(0);
 
@@ -28,12 +30,15 @@ async function worker() {
 }
 async function one(c) {
   try {
-    const res = await fetch(BASE + c.img, { headers: { 'User-Agent': UA } });
+    const urls = c.img ? [BASE + c.img] : [`${LL}${c.limg}_EN.webp`, `${LL}${c.limg}_JP.webp`];
+    let res;
+    for (const u of urls) { res = await fetch(u, { headers: { 'User-Agent': UA } }); if (res.ok) break; }
     if (!res.ok) throw new Error(res.status);
+    const type = res.headers.get('content-type') || 'image/png';
     const b64 = Buffer.from(await res.arrayBuffer()).toString('base64');
-    const out = await page.evaluate(async ({ b64, width }) => {
+    const out = await page.evaluate(async ({ b64, width, type }) => {
       const bin = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
-      const bmp = await createImageBitmap(new Blob([bin], { type: 'image/png' }));
+      const bmp = await createImageBitmap(new Blob([bin], { type }));
       const h = Math.round((bmp.height / bmp.width) * width);
       const cv = new OffscreenCanvas(width, h);
       const ctx = cv.getContext('2d');
@@ -43,7 +48,7 @@ async function one(c) {
       const buf = new Uint8Array(await blob.arrayBuffer());
       let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
       return btoa(s);
-    }, { b64, width: WIDTH });
+    }, { b64, width: WIDTH, type });
     await fs.writeFile(`app/img/${c.id}.webp`, Buffer.from(out, 'base64'));
   } catch (e) {
     failed.push(`${c.id} (${e.message})`);
