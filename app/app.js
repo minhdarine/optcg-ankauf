@@ -54,9 +54,13 @@ const talkLabel = (c) => (c.sw && !TALK_KINDS.has(c.k) ? 'absprechen – Preis s
 // Preis nur anzeigen, wenn die Version sicher zugeordnet ist; sonst "Preis prüfen"
 const shownPrice = (c) => (c.u ? null : c.t);
 const imgUrl = (c) => `img/${c.id}.webp`;
+// Mit bekannter Version: direkt deren Angebotsliste (Englisch, ab Near Mint, ggf. nur DE),
+// Cardmarket sortiert nach Preis -> das oberste Angebot ist der 1. Wert. Sonst Suche nach Nummer.
 const cmUrl = (c) => {
-  const p = new URLSearchParams({ searchString: c.n, language: '1', minCondition: '2' });
+  const p = new URLSearchParams({ language: '1', minCondition: '2' });
   if (state.market === 'de') p.set('sellerCountry', '7');
+  if (c.cm) return `https://www.cardmarket.com/en/OnePiece/Products/Singles/${c.cm}?${p}`;
+  p.set('searchString', c.n);
   return `https://www.cardmarket.com/en/OnePiece/Products/Search?${p}`;
 };
 // Seltenheit (von Bandai) + Variante, z. B. "SP · Wanted", "SEC · Manga", "SR · Alt Art"

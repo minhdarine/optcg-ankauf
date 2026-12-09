@@ -64,6 +64,7 @@ for (const c of bandai) {
 
 // ---------- Limitless: Versionsliste mit Set, Typ und Cardmarket-Preis (scripts/fetch-limitless.mjs)
 const limitless = existsSync('.cache/limitless.json') ? JSON.parse(await fs.readFile('.cache/limitless.json', 'utf8')) : {};
+const imgMatch = existsSync('.cache/imgmatch.json') ? JSON.parse(await fs.readFile('.cache/imgmatch.json', 'utf8')) : {};
 const TAGS = { aa: 'Alt Art', manga: 'Manga', wanted: 'Wanted', serial: 'Serial', sp: 'SP', fa: 'Alt Art', gold: 'Gold', tr: 'TR' };
 const splitLabel = (label) => {
   const words = label.split(' ');
@@ -74,7 +75,7 @@ const splitLabel = (label) => {
 const trendVal = (p) => { const g = price.get(p.idProduct); return g ? (g.trend || g.avg30 || g.low || null) : null; };
 
 // ---------- Zuordnen
-const stats = { limitless: 0, sicher: 0, reihenfolge: 0, ohne: 0 };
+const stats = { bild: 0, limitless: 0, sicher: 0, reihenfolge: 0, ohne: 0 };
 const out = [];
 for (const [num, variants] of byNum) {
   const cmList = [...(cmByNum.get(num) || [])];
@@ -102,9 +103,24 @@ for (const [num, variants] of byNum) {
     }
     if (best && bestDiff <= Math.max(0.011, r.eur * 0.01)) { r.p = best; used.add(best.idProduct); }
   }
+  // 0a) Bildabgleich (scripts/match-images.mjs): Bandai-Bild == Limitless-Bild -> genau diese Version.
+  //     Das ist die sicherste Zuordnung: Bild und Preis stammen dann aus derselben Limitless-Zeile.
+  const rowUsed = new Set();
+  for (const v of variants) {
+    const im = imgMatch[v.id];
+    if (!im) continue;
+    const r = llRows.find((x) => x.v === im.v);
+    if (!r) continue;
+    // Ohne Cardmarket-Produkt (Limitless-Preis passt nicht zur Preisübersicht) -> normale Zuordnung unten
+    if (!r.p) continue;
+    rowUsed.add(r);
+    match.set(v.id, { p: r.p, sicher: true, tag: r.tag, ll: true, img: true, slug: r.slug });
+  }
   const llGroups = new Map();
-  for (const r of llRows) llGroups.set(r.setLabel, [...(llGroups.get(r.setLabel) || []), r]);
-  for (const [setName, vs] of groups) {
+  for (const r of llRows) if (!rowUsed.has(r)) llGroups.set(r.setLabel, [...(llGroups.get(r.setLabel) || []), r]);
+  for (const [setName, vs0] of groups) {
+    const vs = vs0.filter((v) => !match.has(v.id));
+    if (!vs.length) continue;
     const bt = tokens(setCode(setName) ? setTitle(setName) : setName);
     if (!bt.size) continue;
     let best = null, bestScore = 0;
@@ -118,7 +134,7 @@ for (const [num, variants] of byNum) {
     if (!best || bestScore < 0.6 || best.length !== vs.length) continue;
     const sorted = [...vs].sort((a, b) => variantRank(a.id) - variantRank(b.id));
     const rows = [...best].sort((a, b) => a.v - b.v);
-    sorted.forEach((v, i) => { if (rows[i].p) match.set(v.id, { p: rows[i].p, sicher: true, tag: rows[i].tag, ll: true }); });
+    sorted.forEach((v, i) => { if (rows[i].p) match.set(v.id, { p: rows[i].p, sicher: true, tag: rows[i].tag, ll: true, slug: rows[i].slug }); });
   }
 
   // 1) Rest: pro Bandai-Set das passende Cardmarket-Set über den Namen finden
@@ -159,9 +175,9 @@ for (const [num, variants] of byNum) {
 
   for (const v of variants) {
     const m = match.get(v.id);
-    const g = m ? price.get(m.p.idProduct) : null;
+    const g = m?.p ? price.get(m.p.idProduct) : null;
     const trend = g ? (g.trend || g.avg30 || g.avg7 || g.low || null) : null;
-    if (!m) stats.ohne++; else if (m.ll) stats.limitless++; else if (m.sicher) stats.sicher++; else stats.reihenfolge++;
+    if (!m?.p) stats.ohne++; else if (m.img) stats.bild++; else if (m.ll) stats.limitless++; else if (m.sicher) stats.sicher++; else stats.reihenfolge++;
     const rarity = v.rarity === 'SP CARD' ? 'SP' : v.rarity;
     const isPromo = rarity === 'P' || /promotion/i.test(v.series || '');
     let kind = rarity === 'SP' ? 'SP' : rarity === 'TR' ? 'TR' : isPromo ? 'Promo' : variantRank(v.id) ? 'Alt Art' : 'Normal';
@@ -178,8 +194,9 @@ for (const [num, variants] of byNum) {
       k: kind,
       set: setCode(v.setClean) || v.setClean,
       img: v.img.replace('https://en.onepiece-cardgame.com/images/cardlist/card/', ''),
-      pid: m?.p.idProduct ?? null,
-      u: m && !m.sicher ? 1 : 0,   // Zuordnung unsicher
+      pid: m?.p?.idProduct ?? null,
+      cm: m?.p && m.slug ? m.slug : undefined, // Cardmarket-Produktseite genau dieser Version
+      u: m?.p && !m.sicher ? 1 : 0,   // Zuordnung unsicher
       t: trend != null ? Math.round(trend * 100) / 100 : null,
       lo: g?.low ?? null,
       a30: g?.avg30 ?? null,
@@ -197,5 +214,5 @@ out.sort((a, b) => a.n.localeCompare(b.n) || variantRank(a.id) - variantRank(b.i
 const meta = { prices: guide.createdAt, catalog: singles.createdAt, built: new Date().toISOString(), count: out.length };
 await fs.mkdir('app/data', { recursive: true });
 await fs.writeFile('app/data/cards.json', JSON.stringify({ meta, cards: out }));
-console.log(`Karten: ${out.length} | über Limitless: ${stats.limitless} | eindeutig: ${stats.sicher} | unsicher: ${stats.reihenfolge} | ohne Preis: ${stats.ohne}`);
+console.log(`Karten: ${out.length} | über Bild: ${stats.bild} | über Limitless-Set: ${stats.limitless} | eindeutig: ${stats.sicher} | unsicher: ${stats.reihenfolge} | ohne Preis: ${stats.ohne}`);
 console.log(`Preise vom ${meta.prices}`);

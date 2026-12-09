@@ -18,6 +18,11 @@ try {
     if ($LASTEXITCODE) { throw 'build-data fehlgeschlagen' }
     node scripts/fetch-images.mjs
     if ($LASTEXITCODE) { throw 'fetch-images fehlgeschlagen' }
+    # Bildabgleich Bandai <-> Limitless (Bild und Preis aus derselben Version), dann Daten neu bauen
+    node scripts/match-images.mjs
+    if ($LASTEXITCODE) { throw 'match-images fehlgeschlagen' }
+    node scripts/build-data.mjs
+    if ($LASTEXITCODE) { throw 'build-data (2) fehlgeschlagen' }
 
     git add app
     git diff --cached --quiet
