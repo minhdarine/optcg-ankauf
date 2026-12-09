@@ -3,8 +3,8 @@
 
 const COND = { NM: 1, EX: 0.85, GD: 0.7, PL: 0.5 };
 const COND_LABEL = { NM: 'NM', EX: 'EX', GD: 'Good', PL: 'Played' };
-const CHIPS = ['Normal', 'Alt Art', 'Manga', 'SP', 'TR', 'Promo'];
-const TALK_KINDS = new Set(['SP', 'TR', 'Manga']);
+const CHIPS = ['Normal', 'Alt Art', 'Manga', 'SP', 'Wanted', 'TR', 'Promo'];
+const TALK_KINDS = new Set(['SP', 'TR', 'Manga', 'Wanted', 'Serial', 'Gold']);
 const MAX_RESULTS = 120;
 
 const $ = (s) => document.querySelector(s);
@@ -44,6 +44,8 @@ function lev(a, b, max) {
   return prev[b.length];
 }
 const isTalk = (c) => TALK_KINDS.has(c.k);
+// Preis nur anzeigen, wenn die Version sicher zugeordnet ist; sonst "Preis prüfen"
+const shownPrice = (c) => (c.u ? null : c.t);
 const imgUrl = (c) => `img/${c.id}.webp`;
 const cmUrl = (c) => {
   const p = new URLSearchParams({ searchString: c.n, language: '1', minCondition: '2' });
@@ -111,18 +113,19 @@ function renderResults() {
   else hint.textContent = res.length >= MAX_RESULTS ? `Erste ${MAX_RESULTS} Treffer, genauer suchen für mehr.` : '';
   $('#results').innerHTML = res.map((c) => {
     const n = qtyInCart(c.id);
-    const badges = [isTalk(c) ? '<span class="badge talk">absprechen</span>' : '', c.u ? '<span class="badge check">Version prüfen</span>' : ''].join(' ');
+    const badges = isTalk(c) ? '<span class="badge talk">absprechen</span>' : '';
+    const sp = shownPrice(c);
     return `<button class="tile" data-id="${c.id}">
       <div class="img"><img loading="lazy" src="${imgUrl(c)}" alt="${c.name}" onerror="this.replaceWith(document.createTextNode('${c.n} ${c.name.replace(/'/g, '')}'))"></div>
       ${badges.trim() ? `<div class="badges">${badges}</div>` : ''}
       ${n ? `<div class="incart"><span class="minus" data-minus="${c.id}" aria-label="Eins entfernen">−</span><span>${n}</span></div>` : ''}
-      <div class="meta"><span class="num">${c.n} · ${kindLabel(c)} · ${c.set}</span><br><span class="p">${eur(c.t)}</span> <span class="num">Trend</span></div>
+      <div class="meta"><span class="num">${c.n} · ${kindLabel(c)} · ${c.set}</span><br>${sp != null ? `<span class="p">${eur(sp)}</span> <span class="num">Trend</span>` : '<span class="p unsure">Preis prüfen</span>'}</div>
     </button>`;
   }).join('');
 }
 
 // ---------- Warenkorb
-const priceOf = (item, c) => (item.ov != null ? item.ov : c.t);
+const priceOf = (item, c) => (item.ov != null ? item.ov : shownPrice(c));
 function buyOf(item, c) {
   const p = priceOf(item, c);
   if (p == null) return null;
@@ -184,7 +187,7 @@ function renderCart() {
         <div class="name">${c.name} ${isTalk(c) ? '<span class="badge talk">absprechen</span>' : ''}</div>
         <div class="sub">${c.n} · ${kindLabel(c)} · ${c.set}${c.u ? ' · <b>Version prüfen</b>' : ''}</div>
         <div class="vals">
-          <div><small>${it.ov != null ? 'Preis (geändert)' : 'Trend'} ${it.qty > 1 ? '× ' + it.qty : ''}</small><b class="${edited}">${eur(p == null ? null : p * it.qty)}</b></div>
+          <div><small>${it.ov != null ? 'Preis (geändert)' : p == null ? 'Preis prüfen' : 'Trend'} ${it.qty > 1 ? '× ' + it.qty : ''}</small><b class="${edited}">${eur(p == null ? null : p * it.qty)}</b></div>
           <div class="buy"><small>Ankauf ${state.ratio} %${it.cond !== 'NM' ? ' · ' + COND_LABEL[it.cond] + ' ' + Math.round(COND[it.cond] * 100) + ' %' : ''}</small><b class="${edited}">${eur(b == null ? null : b * it.qty)}</b></div>
         </div>
         <div class="ctrls">
@@ -211,7 +214,7 @@ function renderCart() {
       <div class="line"><span>Ankauf (${state.ratio} %)</span><span class="big">${eur(t.allB)}</span></div>
       <div class="note">${t.talkCount} ${t.talkCount === 1 ? 'Karte' : 'Karten'} verhandeln</div>
     </div>` : ''}
-    ${t.missing ? `<p class="small">${t.missing} Karte(n) ohne Preis, bitte per ✎ eintragen.</p>` : ''}`;
+    ${t.missing ? `<div class="sumbox talk"><div class="note">${t.missing} ${t.missing === 1 ? 'Karte' : 'Karten'} mit „Preis prüfen“ – nicht in den Summen. Preis auf Cardmarket nachsehen, bei Bedarf per ✎ eintragen.</div></div>` : ''}`;
 }
 
 // ---------- Toast
