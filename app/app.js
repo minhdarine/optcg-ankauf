@@ -3,7 +3,13 @@
 
 const COND = { NM: 1, EX: 0.85, GD: 0.7, PL: 0.5 };
 const COND_LABEL = { NM: 'NM', EX: 'EX', GD: 'Good', PL: 'Played' };
-const CHIPS = ['Normal', 'Alt Art', 'Manga', 'SP', 'Wanted', 'TR', 'Promo'];
+const CHIPS = ['Normal', 'Alt Art', 'Manga', 'SP', 'TR', 'Promo'];
+// Welche Karten ein Filter-Chip zeigt: SP nach Bandai-Seltenheit, Wanted/Serial/Gold ohne SP unter Alt Art
+const chipMatch = (c, chip) => {
+  if (chip === 'SP') return c.r === 'SP';
+  if (chip === 'Alt Art') return c.r !== 'SP' && ['Alt Art', 'Wanted', 'Serial', 'Gold'].includes(c.k);
+  return c.k === chip;
+};
 const TALK_KINDS = new Set(['SP', 'TR', 'Manga', 'Wanted', 'Serial', 'Gold']);
 const MAX_RESULTS = 120;
 
@@ -43,7 +49,8 @@ function lev(a, b, max) {
   }
   return prev[b.length];
 }
-const isTalk = (c) => TALK_KINDS.has(c.k);
+const isTalk = (c) => TALK_KINDS.has(c.k) || !!c.sw;
+const talkLabel = (c) => (c.sw && !TALK_KINDS.has(c.k) ? 'absprechen – Preis schwankt' : c.sw ? 'absprechen · schwankt' : 'absprechen');
 // Preis nur anzeigen, wenn die Version sicher zugeordnet ist; sonst "Preis prüfen"
 const shownPrice = (c) => (c.u ? null : c.t);
 const imgUrl = (c) => `img/${c.id}.webp`;
@@ -52,13 +59,14 @@ const cmUrl = (c) => {
   if (state.market === 'de') p.set('sellerCountry', '7');
   return `https://www.cardmarket.com/en/OnePiece/Products/Search?${p}`;
 };
-const kindLabel = (c) => (c.k === 'Normal' ? c.r : c.k);
+// Seltenheit (von Bandai) + Variante, z. B. "SP · Wanted", "SEC · Manga", "SR · Alt Art"
+const kindLabel = (c) => (c.k === 'Normal' || c.k === c.r ? c.r : `${c.r} · ${c.k}`);
 
 // ---------- Suche
 function search() {
   const q = norm(state.q);
   const chip = state.chip;
-  let list = chip ? cards.filter((c) => c.k === chip) : cards;
+  let list = chip ? cards.filter((c) => chipMatch(c, chip)) : cards;
   if (!q) {
     if (!chip) return [];
     return [...list].sort((a, b) => (b.t ?? 0) - (a.t ?? 0)).slice(0, MAX_RESULTS);
@@ -113,7 +121,7 @@ function renderResults() {
   else hint.textContent = res.length >= MAX_RESULTS ? `Erste ${MAX_RESULTS} Treffer, genauer suchen für mehr.` : '';
   $('#results').innerHTML = res.map((c) => {
     const n = qtyInCart(c.id);
-    const badges = isTalk(c) ? '<span class="badge talk">absprechen</span>' : '';
+    const badges = isTalk(c) ? `<span class="badge talk">${c.sw ? 'schwankt' : 'absprechen'}</span>` : '';
     const sp = shownPrice(c);
     // Karte = Knopf zum Hinzufügen; das "−" ist ein eigener Knopf daneben (nicht darin),
     // weil Safari Tipps auf Elemente innerhalb eines Knopfs dem äußeren Knopf zuschreibt.
@@ -188,7 +196,7 @@ function renderCart() {
     return `<div class="crow" data-idx="${idx}">
       <div class="thumb"><img src="${imgUrl(c)}" alt="" onerror="this.remove()"></div>
       <div>
-        <div class="name">${c.name} ${isTalk(c) ? '<span class="badge talk">absprechen</span>' : ''}</div>
+        <div class="name">${c.name} ${isTalk(c) ? `<span class="badge talk">${talkLabel(c)}</span>` : ''}</div>
         <div class="sub">${c.n} · ${kindLabel(c)} · ${c.set}${c.u ? ' · <b>Version prüfen</b>' : ''}</div>
         <div class="vals">
           <div><small>${it.ov != null ? 'Preis (geändert)' : p == null ? 'Preis prüfen' : 'Trend'} ${it.qty > 1 ? '× ' + it.qty : ''}</small><b class="${edited}">${eur(p == null ? null : p * it.qty)}</b></div>

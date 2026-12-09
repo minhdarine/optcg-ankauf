@@ -11,6 +11,9 @@ try {
         node scripts/fetch-cards.mjs
         if ($LASTEXITCODE) { throw 'fetch-cards fehlgeschlagen' }
     }
+    # Versionszuordnung von Limitless: Seiten älter als 7 Tage werden neu geladen (ca. 1 Std. pro Woche)
+    node scripts/fetch-limitless.mjs
+    if ($LASTEXITCODE) { throw 'fetch-limitless fehlgeschlagen' }
     node scripts/build-data.mjs
     if ($LASTEXITCODE) { throw 'build-data fehlgeschlagen' }
     node scripts/fetch-images.mjs

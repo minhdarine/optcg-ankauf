@@ -3,6 +3,7 @@
 //  - Cardmarket-Produktkatalog + Preisübersicht (öffentliche Downloads, werden hier frisch geladen)
 // Zuordnung Bandai-Version <-> Cardmarket-Produkt: pro Kartennummer, pro Set, in Reihenfolge.
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 
 const CM = 'https://downloads.s3.cardmarket.com/productCatalog';
 const getJson = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); };
@@ -61,21 +62,69 @@ for (const c of bandai) {
   byNum.set(c.number, list);
 }
 
+// ---------- Limitless: Versionsliste mit Set, Typ und Cardmarket-Preis (scripts/fetch-limitless.mjs)
+const limitless = existsSync('.cache/limitless.json') ? JSON.parse(await fs.readFile('.cache/limitless.json', 'utf8')) : {};
+const TAGS = { aa: 'Alt Art', manga: 'Manga', wanted: 'Wanted', serial: 'Serial', sp: 'SP', fa: 'Alt Art', gold: 'Gold', tr: 'TR' };
+const splitLabel = (label) => {
+  const words = label.split(' ');
+  const tags = [];
+  while (words.length > 1 && TAGS[words[words.length - 1].toLowerCase()]) tags.unshift(words.pop().toLowerCase());
+  return { setLabel: words.join(' '), tag: tags[0] || null };
+};
+const trendVal = (p) => { const g = price.get(p.idProduct); return g ? (g.trend || g.avg30 || g.low || null) : null; };
+
 // ---------- Zuordnen
-const stats = { sicher: 0, reihenfolge: 0, ohne: 0 };
+const stats = { limitless: 0, sicher: 0, reihenfolge: 0, ohne: 0 };
 const out = [];
 for (const [num, variants] of byNum) {
   const cmList = [...(cmByNum.get(num) || [])];
   const used = new Set();
-  const match = new Map(); // bandai id -> { p, sicher }
+  const match = new Map(); // bandai id -> { p, sicher, tag }
 
-  // 1) Pro Bandai-Set das passende Cardmarket-Set über den Namen finden
   const groups = new Map();
   for (const v of variants) {
     const k = v.setClean;
     groups.set(k, [...(groups.get(k) || []), v]);
   }
+
+  // 0) Limitless: jede Version über den exakten Cardmarket-Preis einem Produkt zuordnen,
+  //    dann Limitless-Sets mit Bandai-Sets abgleichen (gleiche Anzahl Versionen = eindeutig)
+  const llRows = (limitless[num] || []).map((r) => ({ ...r, ...splitLabel(r.label) }));
+  for (const r of llRows) {
+    if (r.eur == null) continue;
+    let best = null, bestDiff = Infinity;
+    for (const p of cmList) {
+      if (used.has(p.idProduct)) continue;
+      const t = trendVal(p);
+      if (t == null) continue;
+      const diff = Math.abs(t - r.eur);
+      if (diff < bestDiff) { bestDiff = diff; best = p; }
+    }
+    if (best && bestDiff <= Math.max(0.011, r.eur * 0.01)) { r.p = best; used.add(best.idProduct); }
+  }
+  const llGroups = new Map();
+  for (const r of llRows) llGroups.set(r.setLabel, [...(llGroups.get(r.setLabel) || []), r]);
   for (const [setName, vs] of groups) {
+    const bt = tokens(setCode(setName) ? setTitle(setName) : setName);
+    if (!bt.size) continue;
+    let best = null, bestScore = 0;
+    for (const [label, rs] of llGroups) {
+      const lt = tokens(label);
+      if (!lt.size) continue;
+      let hit = 0; for (const t of bt) if (lt.has(t)) hit++;
+      const score = Math.min(hit / bt.size, hit / lt.size);
+      if (score > bestScore) { bestScore = score; best = rs; }
+    }
+    if (!best || bestScore < 0.6 || best.length !== vs.length) continue;
+    const sorted = [...vs].sort((a, b) => variantRank(a.id) - variantRank(b.id));
+    const rows = [...best].sort((a, b) => a.v - b.v);
+    sorted.forEach((v, i) => { if (rows[i].p) match.set(v.id, { p: rows[i].p, sicher: true, tag: rows[i].tag, ll: true }); });
+  }
+
+  // 1) Rest: pro Bandai-Set das passende Cardmarket-Set über den Namen finden
+  for (const [setName, vs0] of groups) {
+    const vs = vs0.filter((v) => !match.has(v.id));
+    if (!vs.length) continue;
     const bt = tokens(setCode(setName) ? setTitle(setName) : setName);
     if (!bt.size) continue;
     const byExp = new Map();
@@ -97,7 +146,8 @@ for (const [num, variants] of byNum) {
       sorted.forEach((v, i) => {
         if (!free[i]) return;
         used.add(free[i].idProduct);
-        match.set(v.id, { p: free[i], sicher: free.length === sorted.length });
+        // sicher nur, wenn genau eine Version auf genau ein Produkt trifft
+        match.set(v.id, { p: free[i], sicher: free.length === 1 && sorted.length === 1 });
       });
     }
   }
@@ -111,12 +161,15 @@ for (const [num, variants] of byNum) {
     const m = match.get(v.id);
     const g = m ? price.get(m.p.idProduct) : null;
     const trend = g ? (g.trend || g.avg30 || g.avg7 || g.low || null) : null;
-    if (!m) stats.ohne++; else if (m.sicher) stats.sicher++; else stats.reihenfolge++;
+    if (!m) stats.ohne++; else if (m.ll) stats.limitless++; else if (m.sicher) stats.sicher++; else stats.reihenfolge++;
     const rarity = v.rarity === 'SP CARD' ? 'SP' : v.rarity;
     const isPromo = rarity === 'P' || /promotion/i.test(v.series || '');
     let kind = rarity === 'SP' ? 'SP' : rarity === 'TR' ? 'TR' : isPromo ? 'Promo' : variantRank(v.id) ? 'Alt Art' : 'Normal';
-    // Bandai kennzeichnet Manga/Gold nicht: Alt Art (SEC/SR/L) ab 1.000 € Trend gilt als Manga
-    if (kind === 'Alt Art' && ['SEC', 'SR', 'L'].includes(rarity) && trend >= 1000) kind = 'Manga';
+    // Typ von Limitless (manga, wanted, serial, gold) hat Vorrang
+    const llKind = m?.tag ? TAGS[m.tag] : null;
+    if (llKind && ['Manga', 'Wanted', 'Serial', 'Gold', 'SP', 'TR'].includes(llKind)) kind = llKind;
+    // Ohne Limitless-Angabe: Alt Art (SEC/SR/L) ab 1.000 € Trend gilt als Manga
+    else if (!llKind?.match(/Alt Art/) && kind === 'Alt Art' && ['SEC', 'SR', 'L'].includes(rarity) && trend >= 1000) kind = 'Manga';
     out.push({
       id: v.id,
       n: num,
@@ -130,6 +183,12 @@ for (const [num, variants] of byNum) {
       t: trend != null ? Math.round(trend * 100) / 100 : null,
       lo: g?.low ?? null,
       a30: g?.avg30 ?? null,
+      // Preis schwankt: ab 10 € liegen Trend, 7- und 30-Tage-Schnitt mehr als 50 % auseinander
+      // (z. B. einzelne PSA-Verkäufe oder echter Preissprung) -> in der App "absprechen"
+      sw: (() => {
+        const vals = [trend, g?.avg7, g?.avg30].filter((x) => x > 0);
+        return trend >= 10 && vals.length > 1 && Math.max(...vals) > 1.5 * Math.min(...vals) ? 1 : 0;
+      })(),
     });
   }
 }
@@ -138,5 +197,5 @@ out.sort((a, b) => a.n.localeCompare(b.n) || variantRank(a.id) - variantRank(b.i
 const meta = { prices: guide.createdAt, catalog: singles.createdAt, built: new Date().toISOString(), count: out.length };
 await fs.mkdir('app/data', { recursive: true });
 await fs.writeFile('app/data/cards.json', JSON.stringify({ meta, cards: out }));
-console.log(`Karten: ${out.length} | sicher zugeordnet: ${stats.sicher} | per Reihenfolge: ${stats.reihenfolge} | ohne Preis: ${stats.ohne}`);
+console.log(`Karten: ${out.length} | über Limitless: ${stats.limitless} | eindeutig: ${stats.sicher} | unsicher: ${stats.reihenfolge} | ohne Preis: ${stats.ohne}`);
 console.log(`Preise vom ${meta.prices}`);
