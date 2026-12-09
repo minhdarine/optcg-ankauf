@@ -115,7 +115,7 @@ function renderResults() {
     return `<button class="tile" data-id="${c.id}">
       <div class="img"><img loading="lazy" src="${imgUrl(c)}" alt="${c.name}" onerror="this.replaceWith(document.createTextNode('${c.n} ${c.name.replace(/'/g, '')}'))"></div>
       ${badges.trim() ? `<div class="badges">${badges}</div>` : ''}
-      ${n ? `<div class="incart">${n}</div>` : ''}
+      ${n ? `<div class="incart"><span class="minus" data-minus="${c.id}" aria-label="Eins entfernen">−</span><span>${n}</span></div>` : ''}
       <div class="meta"><span class="num">${c.n} · ${kindLabel(c)} · ${c.set}</span><br><span class="p">${eur(c.t)}</span> <span class="num">Trend</span></div>
     </button>`;
   }).join('');
@@ -138,6 +138,16 @@ function addToCart(id) {
     const it = state.cart.find((i) => i.id === id && i.cond === 'NM' && i.ov == null);
     if (it) { it.qty--; if (!it.qty) state.cart.splice(state.cart.indexOf(it), 1); saveCart(); }
   });
+}
+// Ein Exemplar aus dem Warenkorb nehmen (zuletzt hinzugefügte Zeile dieser Karte zuerst)
+function removeOne(id) {
+  const it = [...state.cart].reverse().find((i) => i.id === id);
+  if (!it) return;
+  it.qty--;
+  if (!it.qty) state.cart.splice(state.cart.indexOf(it), 1);
+  saveCart();
+  const c = byId.get(id);
+  toast(`${c.name} (${c.n}): ${qtyInCart(id)} im Warenkorb`);
 }
 function saveCart() { store.set('cart', state.cart); renderCartBar(); renderResults(); if (!$('#cart').hidden) renderCart(); }
 
@@ -231,7 +241,11 @@ $('#chips').addEventListener('click', (e) => {
   state.chip = state.chip === b.dataset.k ? null : b.dataset.k;
   renderChips(); renderResults();
 });
-$('#results').addEventListener('click', (e) => { const t = e.target.closest('.tile'); if (t) addToCart(t.dataset.id); });
+$('#results').addEventListener('click', (e) => {
+  const m = e.target.closest('[data-minus]');
+  if (m) { removeOne(m.dataset.minus); return; }
+  const t = e.target.closest('.tile'); if (t) addToCart(t.dataset.id);
+});
 $('#cartBar').onclick = () => { renderCart(); $('#cart').hidden = false; };
 $('#cartClose').onclick = () => ($('#cart').hidden = true);
 $('#cartClear').onclick = () => { if (confirm('Warenkorb wirklich leeren?')) { state.cart = []; saveCart(); } };
