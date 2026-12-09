@@ -1,0 +1,142 @@
+// Baut app/data/cards.json aus
+//  - .cache/bandai-cards.json      (Kartenpool, scripts/fetch-cards.mjs)
+//  - Cardmarket-Produktkatalog + Preisübersicht (öffentliche Downloads, werden hier frisch geladen)
+// Zuordnung Bandai-Version <-> Cardmarket-Produkt: pro Kartennummer, pro Set, in Reihenfolge.
+import fs from 'node:fs/promises';
+
+const CM = 'https://downloads.s3.cardmarket.com/productCatalog';
+const getJson = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); };
+
+const bandai = JSON.parse(await fs.readFile('.cache/bandai-cards.json', 'utf8'));
+const [singles, sealed, guide] = await Promise.all([
+  getJson(`${CM}/productList/products_singles_18.json`),
+  getJson(`${CM}/productList/products_nonsingles_18.json`),
+  getJson(`${CM}/priceGuide/price_guide_18.json`),
+]);
+
+// ---------- Cardmarket-Sets: Name + Sprache aus den Display-/Booster-Produkten ableiten
+const STOP = new Set(['one', 'piece', 'card', 'cards', 'the', 'of', 'booster', 'box', 'case', 'pack', 'deck', 'starter', 'extra', 'premium', 'ultra', 'x', 'set', 'edition', 'game', 'in', 'a', 'and', 'non', 'english', 'sleeved', 'double', 'display', 'vol', 'collection']);
+const tokens = (s) => new Set((s || '').toLowerCase().replace(/[’']/g, '').replace(/&/g, ' and ').split(/[^a-z0-9.]+/).filter((t) => t && !STOP.has(t)));
+const exp = new Map(); // idExpansion -> { names[], jp }
+for (const p of sealed.products) {
+  const e = exp.get(p.idExpansion) || { names: [], jp: false };
+  e.names.push(p.name);
+  if (/non-english|japanese|asia region/i.test(p.name)) e.jp = true;
+  exp.set(p.idExpansion, e);
+}
+for (const e of exp.values()) e.tokens = tokens(e.names.join(' '));
+
+// ---------- Cardmarket-Singles nach Kartennummer gruppieren (nur nicht-japanische Sets)
+const NUM = /\(([A-Z0-9]+-\d{3})\)/;
+const cmByNum = new Map();
+for (const p of singles.products) {
+  const m = p.name.match(NUM);
+  if (!m) continue;
+  if (exp.get(p.idExpansion)?.jp) continue;
+  const list = cmByNum.get(m[1]) || [];
+  list.push(p);
+  cmByNum.set(m[1], list);
+}
+for (const l of cmByNum.values()) l.sort((a, b) => a.idProduct - b.idProduct);
+
+const price = new Map(guide.priceGuides.map((g) => [g.idProduct, g]));
+const trendOf = (p) => { const g = price.get(p.idProduct); return g ? (g.trend || g.avg30 || g.low || Infinity) : Infinity; };
+const cheapestFirst = (list) => { const c = list.reduce((a, b) => (trendOf(b) < trendOf(a) ? b : a)); return [c, ...list.filter((p) => p !== c)]; };
+
+// ---------- Bandai: Set-Herkunft aufbereiten
+const cleanSet = (s) => s.replace(/^Information Obtained\s*/, '').replace(/\s*CARDS Product Information$/, '').replace(/\s*CARDS$/, '').trim();
+const setCode = (s) => (s.match(/\[([A-Z]+-?\d+(?:-EB\d+)?)\]/)?.[1] || '').replace(/^([A-Z]+)-(\d)/, '$1$2');
+const setTitle = (s) => (s.match(/-([^\[]+?)-\s*\[/)?.[1] || s.replace(/\[.*$/, '')).trim();
+const variantRank = (id) => {
+  const m = id.match(/_([a-z])(\d+)$/);
+  if (!m) return 0;
+  return (m[1] === 'p' ? 100 : 200) + Number(m[2]);
+};
+
+const byNum = new Map();
+for (const c of bandai) {
+  c.setClean = cleanSet(c.set || c.series || '');
+  const list = byNum.get(c.number) || [];
+  list.push(c);
+  byNum.set(c.number, list);
+}
+
+// ---------- Zuordnen
+const stats = { sicher: 0, reihenfolge: 0, ohne: 0 };
+const out = [];
+for (const [num, variants] of byNum) {
+  const cmList = [...(cmByNum.get(num) || [])];
+  const used = new Set();
+  const match = new Map(); // bandai id -> { p, sicher }
+
+  // 1) Pro Bandai-Set das passende Cardmarket-Set über den Namen finden
+  const groups = new Map();
+  for (const v of variants) {
+    const k = v.setClean;
+    groups.set(k, [...(groups.get(k) || []), v]);
+  }
+  for (const [setName, vs] of groups) {
+    const bt = tokens(setCode(setName) ? setTitle(setName) : setName);
+    if (!bt.size) continue;
+    const byExp = new Map();
+    for (const p of cmList) byExp.set(p.idExpansion, [...(byExp.get(p.idExpansion) || []), p]);
+    let best = null, bestScore = 0;
+    for (const [idExp, ps] of byExp) {
+      const et = exp.get(idExp)?.tokens;
+      if (!et) continue;
+      let hit = 0; for (const t of bt) if (et.has(t)) hit++;
+      const score = hit / bt.size;
+      if (score > bestScore) { bestScore = score; best = ps; }
+    }
+    if (best && bestScore >= 0.6) {
+      const sorted = [...vs].sort((a, b) => variantRank(a.id) - variantRank(b.id));
+      let free = best.filter((p) => !used.has(p.idProduct));
+      // Mehr Cardmarket-Versionen als Bandai-Versionen (z. B. Pre-Release-Stempel):
+      // die normale Karte bekommt die günstigste Version, der Rest in Reihenfolge.
+      if (free.length > sorted.length && variantRank(sorted[0].id) === 0) free = cheapestFirst(free);
+      sorted.forEach((v, i) => {
+        if (!free[i]) return;
+        used.add(free[i].idProduct);
+        match.set(v.id, { p: free[i], sicher: free.length === sorted.length });
+      });
+    }
+  }
+  // 2) Rest (v. a. Promos) in Reihenfolge auffüllen
+  const restV = variants.filter((v) => !match.has(v.id)).sort((a, b) => variantRank(a.id) - variantRank(b.id));
+  let restP = cmList.filter((p) => !used.has(p.idProduct));
+  if (restV[0] && variantRank(restV[0].id) === 0 && restP.length > restV.length) restP = cheapestFirst(restP);
+  restV.forEach((v, i) => { if (restP[i]) match.set(v.id, { p: restP[i], sicher: false }); });
+
+  for (const v of variants) {
+    const m = match.get(v.id);
+    const g = m ? price.get(m.p.idProduct) : null;
+    const trend = g ? (g.trend || g.avg30 || g.avg7 || g.low || null) : null;
+    if (!m) stats.ohne++; else if (m.sicher) stats.sicher++; else stats.reihenfolge++;
+    const rarity = v.rarity === 'SP CARD' ? 'SP' : v.rarity;
+    const isPromo = rarity === 'P' || /promotion/i.test(v.series || '');
+    let kind = rarity === 'SP' ? 'SP' : rarity === 'TR' ? 'TR' : isPromo ? 'Promo' : variantRank(v.id) ? 'Alt Art' : 'Normal';
+    // Bandai kennzeichnet Manga/Gold nicht: Alt Art (SEC/SR/L) ab 1.000 € Trend gilt als Manga
+    if (kind === 'Alt Art' && ['SEC', 'SR', 'L'].includes(rarity) && trend >= 1000) kind = 'Manga';
+    out.push({
+      id: v.id,
+      n: num,
+      name: v.name,
+      r: rarity,
+      k: kind,
+      set: setCode(v.setClean) || v.setClean,
+      img: v.img.replace('https://en.onepiece-cardgame.com/images/cardlist/card/', ''),
+      pid: m?.p.idProduct ?? null,
+      u: m && !m.sicher ? 1 : 0,   // Zuordnung unsicher
+      t: trend != null ? Math.round(trend * 100) / 100 : null,
+      lo: g?.low ?? null,
+      a30: g?.avg30 ?? null,
+    });
+  }
+}
+
+out.sort((a, b) => a.n.localeCompare(b.n) || variantRank(a.id) - variantRank(b.id));
+const meta = { prices: guide.createdAt, catalog: singles.createdAt, built: new Date().toISOString(), count: out.length };
+await fs.mkdir('app/data', { recursive: true });
+await fs.writeFile('app/data/cards.json', JSON.stringify({ meta, cards: out }));
+console.log(`Karten: ${out.length} | sicher zugeordnet: ${stats.sicher} | per Reihenfolge: ${stats.reihenfolge} | ohne Preis: ${stats.ohne}`);
+console.log(`Preise vom ${meta.prices}`);
