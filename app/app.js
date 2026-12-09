@@ -114,7 +114,7 @@ function renderResults() {
     const badges = [isTalk(c) ? '<span class="badge talk">absprechen</span>' : '', c.u ? '<span class="badge check">Version prüfen</span>' : ''].join(' ');
     return `<button class="tile" data-id="${c.id}">
       <div class="img"><img loading="lazy" src="${imgUrl(c)}" alt="${c.name}" onerror="this.replaceWith(document.createTextNode('${c.n} ${c.name.replace(/'/g, '')}'))"></div>
-      <div class="badge">${badges}</div>
+      ${badges.trim() ? `<div class="badges">${badges}</div>` : ''}
       ${n ? `<div class="incart">${n}</div>` : ''}
       <div class="meta"><span class="num">${c.n} · ${kindLabel(c)} · ${c.set}</span><br><span class="p">${eur(c.t)}</span> <span class="num">Trend</span></div>
     </button>`;
