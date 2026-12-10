@@ -18,15 +18,17 @@ body {
   background: url(ui/clouds.webp) center bottom / max(100%, 900px) auto no-repeat fixed,
               linear-gradient(180deg, var(--sky) 0%, #8fd0ff 50%, #a9dcff 100%) fixed;
 }
+/* Statusleiste (Vollbild-App auf dem iPhone): fester Himmelstreifen, damit nichts darunter durchscrollt */
+body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: var(--safe-t); background: var(--sky); z-index: 7; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 input { font: inherit; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---------- Kopf: Banner mit Logo, scrollt weg; Suche + Filter bleiben oben */
 .hero {
-  position: relative; height: clamp(118px, 30vw, 230px); margin-top: calc(-1 * var(--safe-t));
-  padding-top: var(--safe-t); box-sizing: content-box;
-  background: url(ui/banner.webp) center 52% / cover no-repeat, var(--sky);
+  /* Unter Notch/Dynamic Island (Vollbild-App) nur Himmel; das Banner beginnt erst darunter */
+  position: relative; height: calc(clamp(118px, 30vw, 230px) + var(--safe-t)); padding-top: var(--safe-t);
+  background: url(ui/banner.webp) center 52% / cover no-repeat content-box, var(--sky);
 }
 .hero .date {
   position: absolute; left: 10px; top: calc(var(--safe-t) + 10px); font: 700 12px var(--round); color: var(--ink);
@@ -40,7 +42,7 @@ input { font: inherit; }
 .iconbtn:active, .chips button:active, .cartbar:active, .pill:active, .seg button:active { transform: translate(1px, 2px); box-shadow: 1px 1px 0 var(--ink); }
 
 .top {
-  position: sticky; top: 0; z-index: 5; padding: calc(var(--safe-t) + 8px) 12px 8px;
+  position: sticky; top: var(--safe-t); z-index: 5; padding: 8px 12px;
   background: #d8eeffd9; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   border-bottom: 2px solid var(--ink);
 }
