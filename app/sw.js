@@ -2,7 +2,7 @@
 // - App-Dateien: beim Installieren speichern
 // - data/cards.json: erst Netz, sonst gespeicherte Version
 // - Kartenbilder: einmal geladen, dann aus dem Speicher
-const APP = 'app-v5';
+const APP = 'app-v6';
 const DATA = 'data';
 const IMG = 'img';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];

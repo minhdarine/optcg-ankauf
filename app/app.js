@@ -53,8 +53,9 @@ const isTalk = (c) => TALK_KINDS.has(c.k) || !!c.sw;
 const talkLabel = (c) => (c.sw && !TALK_KINDS.has(c.k) ? 'absprechen – Preis schwankt' : c.sw ? 'absprechen · schwankt' : 'absprechen');
 // Preis nur anzeigen, wenn die Version sicher zugeordnet ist; sonst "Preis prüfen"
 const shownPrice = (c) => (c.u ? null : c.t);
-const hasImg = (c) => !!(c.img || c.limg); // ohne Bild (nur bei Cardmarket gelistet): Platzhalter
-const imgUrl = (c) => `img/${c.id}.webp`;
+const hasImg = (c) => !!(c.img || c.limg || c.ib); // ohne Bild (nur bei Cardmarket gelistet): Platzhalter
+// ib: gestempelter Nachdruck -> Bild der normalen Karte, mit Hinweis
+const imgUrl = (c) => `img/${c.ib || c.id}.webp`;
 const noImg = (c) => `<div>${c.n}<br>${c.name}<br><small>kein Bild</small></div>`;
 // Mit bekannter Version: direkt deren Angebotsliste (Englisch, ab Near Mint, ggf. nur DE),
 // Cardmarket sortiert nach Preis -> das oberste Angebot ist der 1. Wert. Sonst Suche nach Nummer.
@@ -127,7 +128,8 @@ function renderResults() {
   else hint.textContent = res.length >= MAX_RESULTS ? `Erste ${MAX_RESULTS} Treffer, genauer suchen für mehr.` : '';
   $('#results').innerHTML = res.map((c) => {
     const n = qtyInCart(c.id);
-    const badges = isTalk(c) ? `<span class="badge talk">${c.sw ? 'schwankt' : 'absprechen'}</span>` : '';
+    const badges = (isTalk(c) ? `<span class="badge talk">${c.sw ? 'schwankt' : 'absprechen'}</span>` : '') +
+      (c.ib ? '<span class="badge">Bild ohne Stempel</span>' : '');
     const sp = shownPrice(c);
     // Karte = Knopf zum Hinzufügen; das "−" ist ein eigener Knopf daneben (nicht darin),
     // weil Safari Tipps auf Elemente innerhalb eines Knopfs dem äußeren Knopf zuschreibt.

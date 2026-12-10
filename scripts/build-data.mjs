@@ -83,6 +83,9 @@ const rowKind = (r) => {
   if (/-alternate-art-gold$/.test(tcg)) return 'Gold';  // Gold-Alt-Art, z. B. OP18-119
   return r.tag ? TAGS[r.tag] : null;
 };
+// Crew-SSPs: Super-Alt-Art mit der ganzen Crew im Bild. TCGplayer nennt die OP13-Mangas genauso
+// ("super-alternate-art"), daher feste Liste statt Namensregel. Neue Sets hier ergänzen.
+const CREW_SSP = new Set(['EB04-061_p2', 'OP17-118_p2', 'OP18-065_p2']);
 const trendVal = (p) => { const g = price.get(p.idProduct); return g ? (g.trend || g.avg30 || g.low || null) : null; };
 
 // ---------- Zuordnen
@@ -208,6 +211,7 @@ for (const [num, variants] of byNum) {
       const mangaEur = llRows.filter((r) => r.tag === 'manga' && r.eur).map((r) => r.eur);
       if (mangaEur.length && trend >= 0.25 * Math.min(...mangaEur)) kind = 'Manga';
     }
+    if (CREW_SSP.has(v.id)) kind = 'SSP';
     out.push({
       id: v.id,
       n: num,
@@ -231,6 +235,14 @@ for (const [num, variants] of byNum) {
 // Turnier- und Treasure-Cup-Preise): als eigene Einträge. Preis ist sicher (genau dieses Produkt),
 // Bild nur von Limitless, wenn dort dieselbe Version steht – sonst Platzhalter, nie ein fremdes Motiv.
 const usedPid = new Set(out.map((c) => c.pid).filter(Boolean));
+// Packs mit gestempelten Nachdrucken (gleiches Motiv wie die normale Karte): dort das Bild der normalen
+// Karte zeigen. Nicht bei Dash-/Judge-/Theme-Packs u. a. – dort liegen auch ganz andere Motive.
+const STAMP_PACK = /pre-?release|release event|tournament pack|pre-errata|revision pack|learn together/i;
+const expLabel = (idExp) => {
+  const names = exp.get(idExp)?.names || [];
+  if (!names.some((n) => STAMP_PACK.test(n))) return null;
+  return names.reduce((a, b) => (a.length <= b.length ? a : b)).replace(/^Super PreRelease /i, 'Super Pre-Release ');
+};
 const baseOf = new Map();
 for (const c of out) if (!baseOf.has(c.n) || variantRank(c.id) === 0) baseOf.set(c.n, c);
 let extra = 0, extraImg = 0;
@@ -249,6 +261,10 @@ for (const [num, list] of cmByNum) {
     }
     const base = baseOf.get(num);
     const tag = rowKind(r);
+    // Ohne Limitless-Bild: Stempel-Nachdruck? Dann Bild der normalen Karte – außer der Preis liegt weit
+    // darüber (dann ist es vermutlich eine andere Version, z. B. die Pre-Errata-Alt-Art)
+    const pack = !r ? expLabel(p.idExpansion) : null;
+    const sameArt = pack && base?.img && variantRank(base.id) === 0 && !(trend >= 30 && trend > 10 * (base.t || 0.01));
     out.push({
       id: `${num}_cm${p.idProduct}`,
       n: num,
@@ -257,8 +273,9 @@ for (const [num, list] of cmByNum) {
       k: tag && tag !== 'Alt Art' ? tag : 'Promo',
       // Set-Name nur von Limitless: Cardmarket sammelt viele Promos in Sets mit unpassendem Namen
       // (z. B. 7.500-€-Bonney unter "Dash Pack"), das wäre irreführend
-      set: r?.setLabel || 'Promo (nur Cardmarket)',
+      set: r?.setLabel || (sameArt ? pack : 'Promo (nur Cardmarket)'),
       img: null,
+      ib: sameArt ? base.id : undefined, // Bild der normalen Karte (Stempel fehlt darauf)
       limg: r ? `${num.split('-')[0]}/${num}${r.v ? `_p${r.v}` : ''}` : undefined, // Limitless-Bild (ohne _EN/_JP)
       pid: p.idProduct,
       cm: r?.slug || undefined,
