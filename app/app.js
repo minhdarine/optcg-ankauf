@@ -324,3 +324,19 @@ load();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js');
 }
+
+// ---------- Himmel gleitet langsam mit; Suchleiste bekommt Milchglas, sobald sie oben klebt
+(() => {
+  const sky = $('.sky'), hero = $('.hero'), top = $('.top');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let busy = false;
+  const update = () => {
+    busy = false;
+    const y = window.scrollY;
+    if (!still) sky.style.transform = `translate3d(0, ${-Math.min(y * 0.12, innerHeight * 0.45)}px, 0)`;
+    top.classList.toggle('stuck', hero.getBoundingClientRect().bottom < top.getBoundingClientRect().top - 1);
+  };
+  addEventListener('scroll', () => { if (!busy) { busy = true; requestAnimationFrame(update); } }, { passive: true });
+  addEventListener('resize', update);
+  update();
+})();
