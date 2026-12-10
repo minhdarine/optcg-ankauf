@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="OP Ankauf">
-<meta name="theme-color" content="#14161b">
+<meta name="theme-color" content="#5ab9f8">
 <meta name="robots" content="noindex, nofollow, noimageindex">
 <title>OP Ankauf</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -16,23 +16,25 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
-  <div class="row">
-    <h1>OP Ankauf</h1>
-    <span id="date" class="date">Lade Preise …</span>
-    <button id="settingsBtn" class="iconbtn" aria-label="Einstellungen">⚙︎</button>
-  </div>
-  <div class="row">
+<header class="hero">
+  <h1 class="sr">Leducminhtcg – OP Ankauf</h1>
+  <span id="date" class="date">Lade Preise …</span>
+  <button id="settingsBtn" class="iconbtn" aria-label="Einstellungen">⚙︎</button>
+</header>
+<div class="top">
+  <div class="search">
+    <img src="ui/blob.png" alt="" class="searchblob">
     <input id="q" type="search" placeholder="Name oder Nummer, z. B. zoro oder OP05-119" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
   </div>
   <div class="chips" id="chips"></div>
-</header>
+</div>
 
 <main id="results" class="grid"></main>
+<img id="mascot" class="mascot" src="ui/blob.gif" alt="" hidden>
 <p id="hint" class="hint"></p>
 
 <button id="cartBar" class="cartbar" hidden>
-  <span id="cartCount">0 Karten</span>
+  <span class="cc"><img src="ui/blob.gif" alt=""><span id="cartCount">0 Karten</span></span>
   <span>Ankauf <b id="cartSum">0,00 €</b></span>
 </button>
 

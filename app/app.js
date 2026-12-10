@@ -123,6 +123,7 @@ function renderResults() {
   const res = search();
   const hint = $('#hint');
   if (!cards.length) { hint.textContent = 'Keine Kartendaten geladen.'; $('#results').innerHTML = ''; return; }
+  $('#mascot').hidden = !!(state.q || state.chip); // Blob als Begrüßung, solange nichts gesucht wird
   if (!state.q && !state.chip) hint.textContent = 'Tippe einen Namen oder eine Kartennummer.';
   else if (!res.length) hint.textContent = 'Keine Treffer.';
   else hint.textContent = res.length >= MAX_RESULTS ? `Erste ${MAX_RESULTS} Treffer, genauer suchen für mehr.` : '';
