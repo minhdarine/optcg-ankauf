@@ -73,6 +73,16 @@ const splitLabel = (label) => {
   while (words.length > 1 && TAGS[words[words.length - 1].toLowerCase()]) tags.unshift(words.pop().toLowerCase());
   return { setLabel: words.join(' '), tag: tags[0] || null };
 };
+// Variante aus einer Limitless-Zeile: Limitless-Typ, verfeinert über den TCGplayer-Produktnamen
+// (Limitless nennt z. B. die EB02-Gold-Leader und die Gold-Signatur-Karten nur ohne Typ).
+const rowKind = (r) => {
+  if (!r) return null;
+  const tcg = r.tcg || '';
+  if (/-spr$/.test(tcg)) return 'Gold';                 // EB02 Special Parallel Rare (Gold-Leader)
+  if (/gold-stamped/.test(tcg)) return 'SSP';           // Gold-Signatur, z. B. ST01-012 in OP05
+  if (/-alternate-art-gold$/.test(tcg)) return 'Gold';  // Gold-Alt-Art, z. B. OP18-119
+  return r.tag ? TAGS[r.tag] : null;
+};
 const trendVal = (p) => { const g = price.get(p.idProduct); return g ? (g.trend || g.avg30 || g.low || null) : null; };
 
 // ---------- Zuordnen
@@ -122,7 +132,7 @@ for (const [num, variants] of byNum) {
     // Ohne Cardmarket-Produkt (Limitless-Preis passt nicht zur Preisübersicht) -> normale Zuordnung unten
     if (!r.p) continue;
     rowUsed.add(r);
-    match.set(v.id, { p: r.p, sicher: true, tag: r.tag, ll: true, img: true, slug: r.slug });
+    match.set(v.id, { p: r.p, sicher: true, row: r, ll: true, img: true, slug: r.slug });
   }
   const llGroups = new Map();
   for (const r of llRows) if (!rowUsed.has(r)) llGroups.set(r.setLabel, [...(llGroups.get(r.setLabel) || []), r]);
@@ -142,7 +152,7 @@ for (const [num, variants] of byNum) {
     if (!best || bestScore < 0.6 || best.length !== vs.length) continue;
     const sorted = [...vs].sort((a, b) => variantRank(a.id) - variantRank(b.id));
     const rows = [...best].sort((a, b) => a.v - b.v);
-    sorted.forEach((v, i) => { if (rows[i].p) match.set(v.id, { p: rows[i].p, sicher: true, tag: rows[i].tag, ll: true, slug: rows[i].slug }); });
+    sorted.forEach((v, i) => { if (rows[i].p) match.set(v.id, { p: rows[i].p, sicher: true, row: rows[i], ll: true, slug: rows[i].slug }); });
   }
 
   // 1) Rest: pro Bandai-Set das passende Cardmarket-Set über den Namen finden
@@ -189,11 +199,15 @@ for (const [num, variants] of byNum) {
     const rarity = v.rarity === 'SP CARD' ? 'SP' : v.rarity;
     const isPromo = rarity === 'P' || /promotion/i.test(v.series || '');
     let kind = rarity === 'SP' ? 'SP' : rarity === 'TR' ? 'TR' : isPromo ? 'Promo' : variantRank(v.id) ? 'Alt Art' : 'Normal';
-    // Typ von Limitless (manga, wanted, serial, gold) hat Vorrang
-    const llKind = m?.tag ? TAGS[m.tag] : null;
-    if (llKind && ['Manga', 'Wanted', 'Serial', 'Gold', 'SP', 'TR'].includes(llKind)) kind = llKind;
-    // Ohne Limitless-Angabe: Alt Art (SEC/SR/L) ab 1.000 € Trend gilt als Manga
-    else if (!llKind?.match(/Alt Art/) && kind === 'Alt Art' && ['SEC', 'SR', 'L'].includes(rarity) && trend >= 1000) kind = 'Manga';
+    // Typ von Limitless/TCGplayer hat Vorrang. Kein Raten über den Preis.
+    const llKind = rowKind(m?.row);
+    if (llKind && ['Manga', 'Wanted', 'Serial', 'Gold', 'SSP', 'SP', 'TR'].includes(llKind)) kind = llKind;
+    // Premium-Booster-Nachdruck (_r1, _r2 …) ohne Limitless-Zeile: Manga, wenn die Nummer eine Manga-Version
+    // hat und der Nachdruck in derselben Preisklasse liegt (Alt-Art-Nachdrucke kosten einen Bruchteil)
+    else if (!m?.row && /_r\d+$/.test(v.id) && trend) {
+      const mangaEur = llRows.filter((r) => r.tag === 'manga' && r.eur).map((r) => r.eur);
+      if (mangaEur.length && trend >= 0.25 * Math.min(...mangaEur)) kind = 'Manga';
+    }
     out.push({
       id: v.id,
       n: num,
@@ -234,7 +248,7 @@ for (const [num, list] of cmByNum) {
       if (r) r.taken = true;
     }
     const base = baseOf.get(num);
-    const tag = r?.tag ? TAGS[r.tag] : null;
+    const tag = rowKind(r);
     out.push({
       id: `${num}_cm${p.idProduct}`,
       n: num,

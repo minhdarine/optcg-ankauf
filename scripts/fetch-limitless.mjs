@@ -2,7 +2,7 @@
 // Limitless nennt pro Version Set, Typ (aa/manga/wanted …) und den Cardmarket-Preis in Euro.
 // Darüber ordnet build-data.mjs jeder Bandai-Version das richtige Cardmarket-Produkt zu.
 // Ergebnis: .cache/limitless.json. Seiten werden 7 Tage zwischengespeichert, 1 Anfrage pro Sekunde.
-// Aufruf: node scripts/fetch-limitless.mjs [Nummer …]   (ohne Argumente: alle Nummern)
+// Aufruf: node scripts/fetch-limitless.mjs [--offline] [Nummer …]   (ohne Nummern: alle)
 import fs from 'node:fs/promises';
 import { existsSync, statSync } from 'node:fs';
 
@@ -28,7 +28,10 @@ export function parsePrints(html) {
     const eurM = row.match(/card-price eur"[^>]*href="([^"]+)"[^>]*>([^<]*)</);
     const eur = eurM ? Number(eurM[2].replace(/[^\d.,]/g, '').replace(/,/g, '')) : null;
     const slug = eurM ? eurM[1].split('/Singles/')[1]?.split('?')[0] : null;
-    rows.push({ v, label, eur: Number.isFinite(eur) ? eur : null, slug });
+    // TCGplayer-Produktname: nennt die Variante genauer als Limitless (spr, super-alternate-art, gold …)
+    const tcgM = row.match(/tcgplayer\.com%2Fproduct%2F\d+%2F([^"&]+)/);
+    const tcg = tcgM ? decodeURIComponent(tcgM[1]).replace(/^one-piece-card-game-/, '') : null;
+    rows.push({ v, label, eur: Number.isFinite(eur) ? eur : null, slug, tcg });
   }
   return rows;
 }
@@ -36,15 +39,20 @@ export function parsePrints(html) {
 async function main() {
   await fs.mkdir(DIR, { recursive: true });
   const bandai = JSON.parse(await fs.readFile('.cache/bandai-cards.json', 'utf8'));
-  const nums = process.argv.length > 2 ? process.argv.slice(2) : [...new Set(bandai.map((c) => c.number))].sort();
+  // --offline: nur zwischengespeicherte Seiten neu auswerten, nichts abrufen
+  const offline = process.argv.includes('--offline');
+  const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+  const nums = args.length ? args : [...new Set(bandai.map((c) => c.number))].sort();
   const out = existsSync('.cache/limitless.json') ? JSON.parse(await fs.readFile('.cache/limitless.json', 'utf8')) : {};
   let fetched = 0;
   const t0 = Date.now();
   for (const [i, n] of nums.entries()) {
     const file = `${DIR}/${n}.html`;
     let html;
-    if (existsSync(file) && Date.now() - statSync(file).mtimeMs < MAX_AGE) {
+    if (existsSync(file) && (offline || Date.now() - statSync(file).mtimeMs < MAX_AGE)) {
       html = await fs.readFile(file, 'utf8');
+    } else if (offline) {
+      continue;
     } else {
       try {
         const res = await fetch(`https://onepiece.limitlesstcg.com/cards/${n}`, { headers: { 'User-Agent': UA } });

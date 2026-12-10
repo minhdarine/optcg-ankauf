@@ -4,13 +4,13 @@
 const COND = { NM: 1, EX: 0.85, GD: 0.7, PL: 0.5 };
 const COND_LABEL = { NM: 'NM', EX: 'EX', GD: 'Good', PL: 'Played' };
 const CHIPS = ['Normal', 'Alt Art', 'Manga', 'SP', 'TR', 'Promo'];
-// Welche Karten ein Filter-Chip zeigt: SP nach Bandai-Seltenheit, Wanted/Serial/Gold ohne SP unter Alt Art
+// Welche Karten ein Filter-Chip zeigt: SP nach Bandai-Seltenheit (+ SSP), Wanted/Serial/Gold ohne SP unter Alt Art
 const chipMatch = (c, chip) => {
-  if (chip === 'SP') return c.r === 'SP';
+  if (chip === 'SP') return c.r === 'SP' || c.k === 'SSP';
   if (chip === 'Alt Art') return c.r !== 'SP' && ['Alt Art', 'Wanted', 'Serial', 'Gold'].includes(c.k);
   return c.k === chip;
 };
-const TALK_KINDS = new Set(['SP', 'TR', 'Manga', 'Wanted', 'Serial', 'Gold']);
+const TALK_KINDS = new Set(['SP', 'SSP', 'TR', 'Manga', 'Wanted', 'Serial', 'Gold']);
 const MAX_RESULTS = 120;
 
 const $ = (s) => document.querySelector(s);
